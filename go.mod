@@ -1,6 +1,6 @@
 module github.com/mauri870/gomodmerge
 
-go 1.25.0
+go 1.26.0
 
 require (
 	golang.org/x/mod v0.36.0

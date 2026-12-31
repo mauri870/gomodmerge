@@ -25,7 +25,7 @@ The merge driver does not run `go mod tidy`, because git calls it before the wor
 Install:
 
 ```bash
-go get -tool github.com/mauri870/gomodmerge/cmd/gomodmerge@latest  # per-project (recommended, Go 1.24+)
+go get -tool github.com/mauri870/gomodmerge/cmd/gomodmerge@latest  # per-project (recommended, Go 1.26+)
 go install github.com/mauri870/gomodmerge/cmd/gomodmerge@latest    # global
 ```
 
