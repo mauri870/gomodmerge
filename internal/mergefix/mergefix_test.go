@@ -284,6 +284,35 @@ func TestMergeGoMod(t *testing.T) {
 	})
 }
 
+func TestDedupeGoMod(t *testing.T) {
+	t.Run("keeps the highest version of a repeated requirement", func(t *testing.T) {
+		input := []byte("module a\n\ngo 1.21.0\n\n" +
+			"require rsc.io/foo v1.1.0\n\n" +
+			"require rsc.io/foo v1.2.0\n")
+		out, err := DedupeGoMod(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if n := bytes.Count(out, []byte("rsc.io/foo")); n != 1 {
+			t.Errorf("expected exactly 1 requirement, got %d in:\n%s", n, out)
+		}
+		if !containsModVer(out, "rsc.io/foo", "v1.2.0") {
+			t.Errorf("expected v1.2.0, got:\n%s", out)
+		}
+	})
+
+	t.Run("returns input unchanged without repeated requirements", func(t *testing.T) {
+		input := []byte("module a\n\ngo 1.21.0\n\nrequire   rsc.io/foo v1.1.0\n")
+		out, err := DedupeGoMod(input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(out, input) {
+			t.Errorf("expected input unchanged, got:\n%s", out)
+		}
+	})
+}
+
 func TestMergeGoSum(t *testing.T) {
 	t.Run("union-merges both sides of conflict", func(t *testing.T) {
 		input := []byte(
