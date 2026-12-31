@@ -4,7 +4,9 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 
 	"golang.org/x/mod/modfile"
@@ -114,31 +116,8 @@ func appendLine(buf, line []byte) []byte {
 //   - go directive: higher version wins
 //   - toolchain: higher version wins
 func mergeModFiles(ours, theirs *modfile.File) error {
-	theirsReqs := make(map[string]string)
-	for _, r := range theirs.Require {
-		theirsReqs[r.Mod.Path] = r.Mod.Version
-	}
-
-	for _, r := range ours.Require {
-		if theirsVer, ok := theirsReqs[r.Mod.Path]; ok {
-			if semver.Compare(theirsVer, r.Mod.Version) > 0 {
-				if err := ours.AddRequire(r.Mod.Path, theirsVer); err != nil {
-					return err
-				}
-			}
-			delete(theirsReqs, r.Mod.Path)
-		}
-	}
-
-	paths := make([]string, 0, len(theirsReqs))
-	for path := range theirsReqs {
-		paths = append(paths, path)
-	}
-	sort.Strings(paths)
-	for _, path := range paths {
-		if err := ours.AddRequire(path, theirsReqs[path]); err != nil {
-			return err
-		}
+	if err := mergeRequires(ours, theirs.Require); err != nil {
+		return err
 	}
 
 	if theirs.Go != nil {
@@ -161,6 +140,51 @@ func mergeModFiles(ours, theirs *modfile.File) error {
 	}
 
 	return nil
+}
+
+// mergeRequires adds reqs to f, leaving each module required exactly once, at
+// the highest version found in either.
+func mergeRequires(f *modfile.File, reqs []*modfile.Require) error {
+	versions := make(map[string]string)
+	for _, r := range slices.Concat(f.Require, reqs) {
+		if version, ok := versions[r.Mod.Path]; !ok || semver.Compare(r.Mod.Version, version) > 0 {
+			versions[r.Mod.Path] = r.Mod.Version
+		}
+	}
+
+	for _, path := range slices.Sorted(maps.Keys(versions)) {
+		if err := f.AddRequire(path, versions[path]); err != nil {
+			return err
+		}
+	}
+	f.Cleanup()
+	return nil
+}
+
+// DedupeGoMod collapses repeated require directives for a module into one at
+// the highest version. A textual merge without conflicts can still produce
+// them, and the go command rejects such a go.mod. Data without repeated
+// requirements is returned unchanged.
+func DedupeGoMod(data []byte) ([]byte, error) {
+	f, err := modfile.Parse("go.mod", data, nil)
+	if err != nil {
+		return nil, fmt.Errorf("parsing go.mod: %w", err)
+	}
+
+	seen := make(map[string]bool)
+	duplicated := false
+	for _, r := range f.Require {
+		duplicated = duplicated || seen[r.Mod.Path]
+		seen[r.Mod.Path] = true
+	}
+	if !duplicated {
+		return data, nil
+	}
+
+	if err := mergeRequires(f, nil); err != nil {
+		return nil, err
+	}
+	return modfile.Format(f.Syntax), nil
 }
 
 // MergeGoSum resolves conflicts in go.sum by union-merging both sides of every

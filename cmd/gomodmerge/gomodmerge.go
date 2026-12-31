@@ -95,13 +95,11 @@ func fixFile(filename string) error {
 	return nil
 }
 
-// mergeDriver is invoked by git with the %A %O %B %P arguments.
+// mergeDriver is invoked by git with the %A %O %B %P arguments and writes the
+// result to current. It does not run go mod tidy: git calls merge drivers before
+// it updates the working tree, so tidy would not see the Go files coming from the
+// other branch and would drop the modules they need.
 func mergeDriver(current, base, other, fname string) error {
-	dir, err := os.Getwd()
-	if err != nil {
-		return fmt.Errorf("failed to get working directory: %v", err)
-	}
-
 	cmd := exec.Command("git", "merge-file", "-p", current, base, other)
 	out, _ := cmd.Output() // ignore exit code; conflicts are expected
 
@@ -111,26 +109,16 @@ func mergeDriver(current, base, other, fname string) error {
 	}
 
 	buf, err := mergeFunc(out)
-	if err != nil {
-		if errors.Is(err, mergefix.ErrorNoConflicts) {
-			buf = out
-		} else {
-			return fmt.Errorf("failed to fix conflicts: %v", err)
+	if errors.Is(err, mergefix.ErrorNoConflicts) {
+		buf, err = out, nil
+		if filepath.Base(fname) == "go.mod" {
+			buf, err = mergefix.DedupeGoMod(out)
 		}
 	}
-
-	if err := os.WriteFile(filepath.Join(dir, fname), buf, 0644); err != nil {
-		return err
-	}
-
-	if err := gomod.Tidy(dir); err != nil {
-		return fmt.Errorf("failed to run go mod tidy: %v", err)
-	}
-
-	buf, err = os.ReadFile(filepath.Join(dir, fname))
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to fix conflicts: %v", err)
 	}
+
 	return os.WriteFile(current, buf, 0644)
 }
 

@@ -1,0 +1,104 @@
+# The merge driver must keep a dependency that the other branch adds along with
+# the code importing it, and must ignore untracked files. git calls the driver
+# before that code is in the working tree.
+
+git init
+git config user.email test@example.com
+git config user.name 'Test User'
+env GIT_CONFIG_GLOBAL=$WORK/gitconfig
+git config --global merge.gomodmerge.driver 'gomodmerge %A %O %B %P'
+
+git add .gitattributes go.mod go.sum main.go
+git commit -m base
+
+# The feature branch adds rsc.io/quote and a file that uses it.
+git checkout -b feature
+cp go.mod.feature go.mod
+cp go.sum.feature go.sum
+cp quote.go.feature quote.go
+git add go.mod go.sum quote.go
+git commit -m 'use quote'
+
+git checkout master
+cp go.mod.main go.mod
+git add go.mod
+git commit -m 'bump go directive on main'
+
+# An untracked file with a dependency of its own.
+cp scratch.go.untracked scratch.go
+
+git merge feature
+
+grep 'rsc.io/quote v1.5.2' go.mod
+grep 'go 1.22.0' go.mod
+! grep 'golang.org/x/sync' go.mod
+
+rm scratch.go
+go run .
+stdout '99 bottles of beer'
+
+-- .gitattributes --
+go.mod merge=gomodmerge
+go.sum merge=gomodmerge
+
+-- main.go --
+package main
+
+var message = "no dependencies"
+
+func main() {
+	println(message)
+}
+
+-- quote.go.feature --
+package main
+
+import (
+	"fmt"
+
+	"rsc.io/quote"
+)
+
+func init() {
+	fmt.Println(quote.Hello())
+}
+
+-- scratch.go.untracked --
+package main
+
+import _ "golang.org/x/sync/errgroup"
+
+-- go.mod --
+module a
+
+go 1.21.0
+
+-- go.mod.feature --
+module a
+
+go 1.21.0
+
+require rsc.io/quote v1.5.2
+
+require (
+	golang.org/x/text v0.16.0 // indirect
+	rsc.io/sampler v1.99.99 // indirect
+)
+
+-- go.mod.main --
+module a
+
+go 1.22.0
+
+-- go.sum --
+-- go.sum.feature --
+golang.org/x/text v0.0.0-20170915032832-14c0d48ead0c/go.mod h1:NqM8EUOU14njkJ3fqMW+pc6Ldnwhi/IjpwHt7yyuwOQ=
+golang.org/x/text v0.16.0 h1:a94ExnEXNtEwYLGJSIUxnWoxoRz/ZcCsV63ROupILh4=
+golang.org/x/text v0.16.0/go.mod h1:GhwF1Be+LQoKShO3cGOHzqOgRrGaYc9AvblQOmPVHnI=
+rsc.io/quote v1.5.1 h1:ptSemFtffEBvMed43o25vSUpcTVcqxfXU8Jv0sfFVJs=
+rsc.io/quote v1.5.1/go.mod h1:LzX7hefJvL54yjefDEDHNONDjII0t9xZLPXsUe+TKr0=
+rsc.io/quote v1.5.2 h1:w5fcysjrx7yqtD/aO+QwRjYZOKnaM9Uh2b40tElTs3Y=
+rsc.io/quote v1.5.2/go.mod h1:LzX7hefJvL54yjefDEDHNONDjII0t9xZLPXsUe+TKr0=
+rsc.io/sampler v1.3.0/go.mod h1:T1hPZKmBbMNahiBKFy5HrXp6adAjACjK9JXDnKaTXpA=
+rsc.io/sampler v1.99.99 h1:7i08f/p5TBU5joCPW3GjWG1ZFCmr28ybGqlXtelhEK8=
+rsc.io/sampler v1.99.99/go.mod h1:T1hPZKmBbMNahiBKFy5HrXp6adAjACjK9JXDnKaTXpA=

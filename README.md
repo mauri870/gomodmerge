@@ -14,7 +14,9 @@
 - `go` and `toolchain` directives: the higher version wins.
 - `replace` and `exclude` directives inside conflict blocks cannot be auto-resolved and require manual intervention; gomodmerge exits non-zero in that case.
 
-After resolving conflicts, `go mod tidy` is run automatically to reconcile the dependency graph.
+When run manually, `go mod tidy` is run after resolving conflicts to reconcile the dependency graph. Untracked Go files are ignored, so `git add` any new file whose imports you want to keep.
+
+The merge driver does not run `go mod tidy`, because git calls it before the working tree is updated. Run `go mod tidy` after the merge to prune requirements that are no longer used.
 
 **Limitations:** `go.work` and `go.work.sum` workspace files are not supported.
 
